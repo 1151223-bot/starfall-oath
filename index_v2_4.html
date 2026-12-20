@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>星隕誓約｜自由視角 V2.4</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07101d;color:#eaf7ff;font-family:system-ui,"Noto Sans TC",sans-serif}
+#game{position:fixed;inset:0}canvas{display:block}
+#top{position:fixed;left:14px;top:12px;z-index:3;background:#081727c9;border:1px solid #76caff66;border-radius:12px;padding:10px 13px;min-width:190px;box-shadow:0 0 22px #39b9ff22}
+#title{font-weight:900;letter-spacing:2px;color:#bcecff;font-size:17px}#stats{font-size:12px;color:#d4eaff;margin-top:5px;line-height:1.6}
+#hint{position:fixed;top:14px;right:14px;background:#081727b8;border:1px solid #76caff55;border-radius:10px;padding:9px 12px;font-size:12px;color:#c7e8ff;max-width:210px;line-height:1.55}
+#cameraTip{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:4;padding:7px 12px;border-radius:20px;background:#071a2dcc;border:1px solid #8bdcff66;color:#e8faff;font-size:12px;pointer-events:none}
+#msg{position:fixed;left:50%;top:18%;transform:translateX(-50%);font-weight:900;font-size:clamp(20px,4vw,34px);color:#d8f5ff;text-shadow:0 0 18px #3abfff;pointer-events:none;opacity:0;transition:opacity .2s}
+#controls{position:fixed;z-index:20;bottom:calc(18px + env(safe-area-inset-bottom));left:14px;right:14px;display:flex;justify-content:space-between;align-items:end;pointer-events:none}
+#pad{width:142px;height:142px;border-radius:50%;position:relative;pointer-events:auto;touch-action:none;background:radial-gradient(circle,#16466acc 0 42%,#0b294bcc 43% 68%,#071a2dcc 69%);border:2px solid #8bdcffaa;box-shadow:0 0 22px #3bbdff44,inset 0 0 18px #3bbdff22;display:flex;align-items:center;justify-content:center}
+#stick{width:58px;height:58px;border-radius:50%;background:linear-gradient(145deg,#b8edff,#287ca8);border:2px solid #e4faff;box-shadow:0 4px 16px #0009,0 0 18px #5bd5ff88;pointer-events:none;transform:translate(0,0)}
+.btn{border:1px solid #8bdcff99;background:#0a2844cc;color:#eafaff;border-radius:13px;font-size:20px;font-weight:800;touch-action:none;box-shadow:0 0 12px #3bbdff22}
+#actions{display:flex;gap:9px;pointer-events:auto;align-items:end}.action{width:58px;height:58px;border-radius:50%;font-size:12px;background:linear-gradient(#174a70dd,#09213ddd);border:1px solid #8be2ff;color:#e8faff}
+.action.big{width:70px;height:70px;background:linear-gradient(#2478a7,#10314e);font-size:13px}
+@media(min-width:800px){#controls{opacity:.82}#pad{transform:scale(.9);transform-origin:bottom left}.action{width:64px;height:64px}}
+@media(max-width:420px){#pad{width:126px;height:126px}#stick{width:54px;height:54px}#actions{gap:6px}.action{width:52px;height:52px}.action.big{width:62px;height:62px}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="top"><div id="title">✦ 星隕誓約 V2.4｜自由視角</div><div id="stats">冰霜劍士　Lv. 12<br>生命 <span id="hp">100</span> / 100　✧ 能量 <span id="mp">80</span><br>擊敗魔物：<span id="kills">0</span></div></div>
+<div id="hint">搖桿／WASD：移動<br>拖曳畫面：旋轉視角<br>滾輪：拉近／拉遠<br>空白鍵：攻擊</div><div id="cameraTip">↔ 拖曳畫面即可轉動視角</div><div id="msg">冰霜斬！</div>
+<div id="controls"><div id="pad" aria-label="移動搖桿"><div id="stick"></div></div><div id="actions"><button class="btn action" id="ice">冰爆<br>Q</button><button class="btn action" id="dash">瞬步<br>E</button><button class="btn action big" id="attack">斬擊<br>空白</button></div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x081522);scene.fog=new THREE.Fog(0x081522,24,75);
+const camera=new THREE.PerspectiveCamera(54,innerWidth/innerHeight,.1,150);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;document.querySelector('#game').appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xa8dfff,0x17243b,2.0));
+const key=new THREE.DirectionalLight(0xe4f6ff,3.2);key.position.set(-7,13,7);key.castShadow=true;key.shadow.mapSize.set(2048,2048);key.shadow.camera.left=-22;key.shadow.camera.right=22;key.shadow.camera.top=22;key.shadow.camera.bottom=-22;scene.add(key);
+const rim=new THREE.PointLight(0x36bfff,38,24);rim.position.set(5,5,-5);scene.add(rim);
+const mat=(c,metal=0,rough=.45,em=0)=>new THREE.MeshStandardMaterial({color:c,metalness:metal,roughness:rough,emissive:c,emissiveIntensity:em});
+const ice=mat(0x9deaff,.65,.22,.35),silver=mat(0xcbd8e7,.82,.25,.12),dark=mat(0x172b42,.5,.32),blue=mat(0x236b9d,.7,.25,.18),gold=mat(0xd5b66e,.78,.23),skin=mat(0xf0c7b4,.05,.52),hair=mat(0xe4f1fa,.25,.3),black=mat(0x101b2b,.25,.35),glow= new THREE.MeshStandardMaterial({color:0x8cecff,emissive:0x35caff,emissiveIntensity:2.1,metalness:.35,roughness:.2});
+function mesh(g,m,parent,x=0,y=0,z=0){const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
+function box(parent,m,x,y,z,sx,sy,sz){return mesh(new THREE.BoxGeometry(sx,sy,sz),m,parent,x,y,z)}
+function sphere(parent,m,x,y,z,sx,sy,sz){let o=mesh(new THREE.SphereGeometry(1,20,16),m,parent,x,y,z);o.scale.set(sx,sy,sz);return o}
+function capsule(parent,m,x,y,z,r,len){return mesh(new THREE.CapsuleGeometry(r,len,6,12),m,parent,x,y,z)}
+// 新手村廣場：依照參考圖重建地形，不再使用空蕩蕩的圓形競技場
+scene.background=new THREE.Color(0x83c9ff);
+scene.fog=new THREE.Fog(0x9bcfff,58,125);
+const grass=mat(0x477b3b,0,.95),grass2=mat(0x60934a,0,.9);
+const stone=mat(0x8d9298,0,.92),stone2=mat(0xaaa9a0,0,.9),stoneDark=mat(0x59616a,0,.95);
+const wood=mat(0x70452c,0,.8),woodLight=mat(0xa87545,0,.78),plaster=mat(0xe4d4b4,0,.9);
+const roof=mat(0x315b85,0,.75),roofLight=mat(0x4777a0,0,.72),windowMat=mat(0x8bdfff,.2,.2,1.1);
+const leaf=mat(0x347b42,0,.9),leafLight=mat(0x62a94d,0,.9);
+const goldTrim=mat(0xcaa65d,.55,.35);
+const floor=mesh(new THREE.PlaneGeometry(150,150),grass,scene,0,-.18,0);floor.rotation.x=-Math.PI/2;
+// 廣場石板：大量獨立石塊形成不規則石磚路面
+const plaza=mesh(new THREE.PlaneGeometry(54,46),stoneDark,scene,0,-.12,-4);plaza.rotation.x=-Math.PI/2;
+let seed=9127;function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;}
+for(let z=-26;z<19;z+=1.35)for(let x=-26;x<27;x+=1.45){
+ if(Math.abs(x)>26||Math.abs(z)>26)continue;
+ const w=1.18+rand()*.18,d=1.05+rand()*.2;
+ const tile=mesh(new THREE.BoxGeometry(w,.12,d),rand()>.5?stone:stone2,scene,x+(rand()-.5)*.12,-.045,z+(rand()-.5)*.12);
+ tile.rotation.y=(rand()-.5)*.035;
+}
+// 主要道路延伸至遠方城堡
+const road=mesh(new THREE.PlaneGeometry(12,85),stone,scene,0,-.105,-26);road.rotation.x=-Math.PI/2;
+for(let i=0;i<28;i++){
+ const z=14-i*2.7;
+ for(let side of [-1,1]){
+  const t=mesh(new THREE.BoxGeometry(5.4,.13,2.25),i%3?stone:stone2,scene,side*8,-.035,z);
+ }
+}
+function tree(x,z,scale=1){
+ const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(scale);scene.add(g);
+ mesh(new THREE.CylinderGeometry(.22,.34,2.1,8),wood,g,0,1,0);
+ for(let i=0;i<4;i++){const c=mesh(new THREE.SphereGeometry(1,10,8),i%2?leaf:leafLight,g,(rand()-.5)*1.2,2.3+rand()*.7,(rand()-.5)*1.2);c.scale.set(.9+rand()*.35,1+rand()*.5,.9+rand()*.35);}
+}
+function house(x,z,w=6,h=4,depth=5,flip=1){
+ const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);
+ box(g,plaster,0,h/2,0,w,h,depth);
+ box(g,wood,0,.35,depth/2+.035,w,.25,.18);
+ for(let sx of [-1,1]){box(g,wood,sx*w*.42,h/2,depth/2+.04,.18,h,.2);}
+ // steep gabled roof with two sloping roof panels
+ const roofL=mesh(new THREE.BoxGeometry(w*.58,.22,depth+1.1),roof,g,-w*.25,h+.38,0);roofL.rotation.z=-.62;
+ const roofR=mesh(new THREE.BoxGeometry(w*.58,.22,depth+1.1),roofLight,g,w*.25,h+.38,0);roofR.rotation.z=.62;
+ box(g,wood,0,.95,depth/2+.12,1.15,1.9,.2);
+ for(let xx of [-w*.27,w*.27]){
+  box(g,wood,xx,h*.64,depth/2+.12,.82,1.05,.16);
+  box(g,windowMat,xx,h*.64,depth/2+.22,.56,.72,.035);
+  box(g,wood,xx,h*.64,depth/2+.25,.09,1,.06);
+  box(g,wood,xx,h*.64,depth/2+.25,.8,.08,.06);
+ }
+ for(let xx of [-w*.38,w*.38])box(g,wood,xx,.25,depth/2+.16,.16,.5,.25);
+ return g;
+}
+// 左側木骨架村屋、右側商店街
+house(-17,-7,7,4.2,6);house(-23,1,6,3.7,5);house(-15,4,6,3.6,5);
+house(17,-7,7,4.2,6);house(23,1,6,3.8,5);
+for(let x of [-27,-24,-20,20,24,27])tree(x,-13+rand()*13,.9+rand()*.45);
+for(let i=0;i<13;i++)tree(-30+rand()*60,-30-rand()*10,.8+rand()*.7);
+// 訓練場：木欄杆與木製練習樁，位於左側
+for(let x=-28;x<=-13;x+=3){box(scene,wood,x,.65,7,.18,1.3,.18);box(scene,wood,x,.65,13,.18,1.3,.18);}
+for(let z=7;z<=13;z+=3){box(scene,wood,-28,.65,z,.18,.18,.18);box(scene,wood,-13,.65,z,.18,.18,.18);}
+for(let x of [-25,-21,-17]){const dummy=new THREE.Group();dummy.position.set(x,0,9+rand()*2);scene.add(dummy);mesh(new THREE.CylinderGeometry(.38,.48,1.7,10),woodLight,dummy,0,1,0);sphere(dummy,wood,0,1.95,0,.42,.42,.42);box(dummy,wood,0,1.15,.42,.95,.15,.15);}
+// 右側紅白布棚商店
+for(let x of [18,21,24,27]){
+ box(scene,wood,x,1.5,8,.16,3,.16);box(scene,wood,x,1.5,13,.16,3,.16);
+}
+const awning=mesh(new THREE.BoxGeometry(11,.18,6),mat(0xb8443b,0,.7),scene,22,3,10);awning.rotation.z=.02;
+for(let i=0;i<7;i++){const stripe=mesh(new THREE.BoxGeometry(1.45,.2,6.1),i%2?mat(0xf1e5d0):mat(0xb8443b),scene,17+i*1.55,3.12,10);}
+box(scene,wood,22,1.05,10,10,.22,.5);
+// 中央噴泉與大型冰晶
+const fountain=new THREE.Group();fountain.position.set(0,0,-8);scene.add(fountain);
+mesh(new THREE.CylinderGeometry(5.3,5.7,.55,48),stone,fountain,0,.28,0);
+mesh(new THREE.CylinderGeometry(4.6,4.9,.18,48),mat(0x72b9d2,.35,.2),fountain,0,.62,0);
+mesh(new THREE.CylinderGeometry(1.25,1.5,1.8,12),stone2,fountain,0,1.35,0);
+mesh(new THREE.CylinderGeometry(2.2,1.3,.3,12),goldTrim,fountain,0,2.2,0);
+const crystal=mesh(new THREE.OctahedronGeometry(1.8,0),glow,fountain,0,4.2,0);crystal.scale.set(.85,1.7,.85);crystal.rotation.y=.3;
+for(let i=0;i<4;i++){const jet=mesh(new THREE.CylinderGeometry(.045,.09,2.2,8),glow,fountain,Math.cos(i*Math.PI/2)*3.3,1.45,Math.sin(i*Math.PI/2)*3.3);jet.rotation.z=Math.cos(i*Math.PI/2)*-.18;jet.rotation.x=Math.sin(i*Math.PI/2)*.18;}
+// 遠方城堡：中央主塔、尖塔、城牆與拱門
+const castle=new THREE.Group();castle.position.set(0,0,-39);scene.add(castle);
+const castleStone=mat(0x9aaec7,.15,.7),castleRoof=mat(0x315d9c,.25,.4),castleGlow=mat(0x9feaff,.2,.2,1.4);
+box(castle,castleStone,0,5,0,25,10,5);
+for(let x of [-12,-8,8,12]){box(castle,castleStone,x,7,1,3,14,4);const sp=mesh(new THREE.ConeGeometry(2.1,6,4),castleRoof,castle,x,16,1);sp.rotation.y=Math.PI/4;}
+box(castle,castleStone,0,7,2.7,7,14,2);
+const gate=mesh(new THREE.BoxGeometry(4,7,.4),mat(0x263e5c),castle,0,3.5,3.85);
+for(let x of [-4.5,4.5]){box(castle,castleStone,x,4,2,2,8,3);mesh(new THREE.ConeGeometry(1.5,4,4),castleRoof,castle,x,10,2).rotation.y=Math.PI/4;}
+for(let i=0;i<9;i++){let x=(i-4)*2.4;box(castle,castleStone,x,11,2.7,1.35,5,1.8);mesh(new THREE.ConeGeometry(.9,3,4),castleRoof,castle,x,15,2.7).rotation.y=Math.PI/4;}
+const castleGem=mesh(new THREE.OctahedronGeometry(1.2),castleGlow,castle,0,12,3.8);castleGem.scale.y=2;
+// 草地邊緣散布樹木與花叢
+for(let i=0;i<38;i++){let side=rand()>.5?1:-1;tree(side*(30+rand()*12),-28+rand()*58,.65+rand()*.75);}
+const ring=mesh(new THREE.TorusGeometry(9,.035,8,100),glow,scene,0,.02,0);ring.rotation.x=Math.PI/2;
+const aura=mesh(new THREE.TorusGeometry(.72,.025,8,48),glow,scene,0,.08,0);aura.rotation.x=Math.PI/2;
+
+// Hero: all-visible geometry is real Three.js 3D; articulated bone pivots drive animation.
+const hero=new THREE.Group();scene.add(hero);hero.position.set(0,0,0);
+const rig=new THREE.Group();hero.add(rig);
+const pelvis=new THREE.Group();pelvis.position.y=1.05;rig.add(pelvis);
+box(pelvis,dark,0,0,0,.72,.35,.42);
+box(pelvis,blue,0,.16,0,.78,.12,.45);
+const torso=new THREE.Group();torso.position.y=.28;pelvis.add(torso);
+capsule(torso,dark,0,.58,0,.36,.52).scale.set(1.05,1.05,.72);
+box(torso,silver,0,.61,.015,.66,.57,.42);
+box(torso,blue,0,.66,.235,.48,.42,.055);
+box(torso,glow,0,.66,.27,.13,.17,.045);
+for(let s of [-1,1]){let pa=box(torso,silver,s*.39,.79,0,.24,.28,.32);pa.rotation.z=s*.18;box(torso,gold,s*.39,.79,.17,.09,.25,.035);}
+// neck and face
+capsule(torso,skin,0,1.02,0,.14,.18);
+const head=new THREE.Group();head.position.set(0,1.26,0);torso.add(head);
+sphere(head,skin,0,0,0,.29,.36,.26);
+sphere(head,skin,0,-.14,.19,.22,.12,.12);
+for(let s of [-1,1]){sphere(head,black,s*.115,.045,.224,.075,.035,.026);sphere(head,glow,s*.115,.045,.247,.027,.025,.012);sphere(head,mat(0xffffff),s*.105,.055,.257,.009,.009,.006);}
+box(head,skin,0,-.11,.247,.1,.035,.05);
+// hair cap and separate sculpted locks
+sphere(head,hair,0,.22,-.015,.34,.25,.31);
+for(let i=0;i<13;i++){let a=(i/13)*Math.PI*2;let lock=capsule(head,hair,Math.cos(a)*.22,.18,Math.sin(a)*.2,.065,.28);lock.rotation.z=Math.cos(a)*-.75;lock.rotation.x=Math.sin(a)*.55;}
+for(let i=0;i<5;i++){let lock=mesh(new THREE.ConeGeometry(.095,.42,8),hair,head,(i-2)*.105,.34,.17);lock.rotation.x=-.72;lock.rotation.z=(i-2)*-.18;}
+const fringe=mesh(new THREE.ConeGeometry(.11,.34,8),hair,head,-.05,.25,.25);fringe.rotation.x=-.9;fringe.rotation.z=-.25;
+// cape, layered panels
+const cape=new THREE.Group();cape.position.set(0,.88,-.2);torso.add(cape);
+for(let i=0;i<5;i++){let panel=box(cape,i%2?blue:dark,(i-2)*.13,-.48,-.1,.17,.95,.08);panel.rotation.z=(i-2)*-.055;}
+// 真正的 THREE.SkinnedMesh 披風：頂點權重綁定四節骨骼，動畫時會自然彎折。
+{
+ const rows=9, cols=9, verts=[], indices=[], weights=[], faces=[];
+ for(let r=0;r<rows;r++){
+   const v=r/(rows-1), y=-v*1.28;
+   for(let c=0;c<cols;c++){
+     const u=c/(cols-1), x=(u-.5)*1.12;
+     verts.push(x,y,-.045-Math.sin(v*Math.PI)*.10);
+     const seg=Math.min(3,Math.floor(v*4)), t=Math.min(1,v*4-seg);
+     indices.push(seg,Math.min(3,seg+1),0,0);
+     weights.push(1-t,t,0,0);
+   }
+ }
+ for(let r=0;r<rows-1;r++)for(let c=0;c<cols-1;c++){
+   const a=r*cols+c,b=a+1,d=(r+1)*cols+c,e=d+1;
+   faces.push(a,d,b,b,d,e);
+ }
+ const geo=new THREE.BufferGeometry();
+ geo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
+ geo.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(indices,4));
+ geo.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
+ geo.setIndex(faces);geo.computeVertexNormals();
+ const cloth=new THREE.SkinnedMesh(geo,new THREE.MeshStandardMaterial({color:0x24577e,metalness:.35,roughness:.34,side:THREE.DoubleSide,emissive:0x071a2b}));
+ cloth.castShadow=true;cloth.receiveShadow=true;cape.add(cloth);
+ const bones=[];
+ for(let i=0;i<4;i++){const b=new THREE.Bone();b.position.y=i===0?0:-.32;if(i===0)cape.add(b);else bones[i-1].add(b);bones.push(b);}
+ const skeleton=new THREE.Skeleton(bones);cloth.add(bones[0]);cloth.bind(skeleton);
+ cape.userData.clothBones=bones;
+}
+for(let s of [-1,1]){
+ const arm=new THREE.Group();arm.position.set(s*.48,.87,0);torso.add(arm);
+ sphere(arm,blue,0,0,0,.2,.2,.2);box(arm,silver,0,-.05,.02,.27,.24,.28);
+ capsule(arm,dark,0,-.32,0,.105,.38);box(arm,blue,0,-.31,.12,.17,.34,.06);
+ const fore=new THREE.Group();fore.position.y=-.53;arm.add(fore);capsule(fore,silver,0,-.19,0,.105,.34);box(fore,blue,0,-.18,.1,.18,.32,.06);sphere(fore,skin,0,-.42,.01,.11,.1,.11);
+ if(s===1)hero.userData.rightArm=arm;else hero.userData.leftArm=arm;
+ const leg=new THREE.Group();leg.position.set(s*.2,-.1,0);pelvis.add(leg);capsule(leg,dark,0,-.34,0,.15,.48);box(leg,silver,0,-.34,.12,.25,.43,.1);const boot=box(leg,blue,0,-.65,.09,.3,.2,.48);boot.rotation.x=-.08;
+ if(s===1)hero.userData.rightLeg=leg;else hero.userData.leftLeg=leg;
+}
+// sword with blade and crossguard, held in right hand
+const sword=new THREE.Group();sword.position.set(.62,.12,.12);hero.userData.rightArm.add(sword);sword.rotation.z=-.25;
+box(sword,dark,0,-.42,0,.11,.55,.11);box(sword,gold,0,-.13,0,.34,.07,.12);
+const blade=mesh(new THREE.BoxGeometry(.12,1.45,.045),silver,sword,0,.65,0);blade.rotation.z=-.04;
+const edge=box(sword,glow,.07,.65,.025,.025,1.35,.025);edge.rotation.z=-.04;
+const tip=mesh(new THREE.ConeGeometry(.085,.22,4),ice,sword,0,1.48,0);tip.rotation.z=Math.PI;
+// shoulder insignia
+for(let s of [-1,1]){let gem=mesh(new THREE.OctahedronGeometry(.11),glow,torso,s*.43,.89,.16);gem.rotation.z=.4;}
+// enemy
+function makeEnemy(x,z){let g=new THREE.Group();g.position.set(x,0,z);scene.add(g);let emat=mat(0x552c59,.35,.35,.3);sphere(g,emat,0,1,0,.5,.65,.42);sphere(g,mat(0xc7a4db),0,1.7,0,.36,.36,.32);for(let s of [-1,1]){mesh(new THREE.ConeGeometry(.12,.45,6),emat,g,s*.23,2,.0).rotation.z=s*.5;sphere(g,glow,s*.13,1.75,.28,.055,.045,.03);}g.userData.hp=3;g.userData.alive=true;return g}
+const enemies=[makeEnemy(5,-5),makeEnemy(-6,-8),makeEnemy(8,5),makeEnemy(-8,4)];
+const particles=[];
+function burst(pos,color=0x7deaff,count=20){for(let i=0;i<count;i++){let o=mesh(new THREE.IcosahedronGeometry(.045,0),mat(color,.25,.3,1.4),scene,pos.x,pos.y,pos.z);o.userData.v=new THREE.Vector3((Math.random()-.5)*5,Math.random()*4,(Math.random()-.5)*5);o.userData.life=.65;particles.push(o);}}
+let hp=100,mp=80,kills=0,attackT=0,skillT=0,dashT=0;const keys={};let walk=0;
+function say(t){let el=document.querySelector('#msg');el.textContent=t;el.style.opacity=1;clearTimeout(say.t);say.t=setTimeout(()=>el.style.opacity=0,850)}
+function attack(){if(attackT>0)return;attackT=.38;say('冰霜斬！');let hit=0;for(let e of enemies){if(e.userData.alive&&e.position.distanceTo(hero.position)<3.1){e.userData.hp--;burst(e.position.clone().add(new THREE.Vector3(0,1,0)));hit++;if(e.userData.hp<=0){e.userData.alive=false;e.visible=false;kills++;document.querySelector('#kills').textContent=kills;}}}if(!hit)burst(hero.position.clone().add(new THREE.Vector3(0,1.4,0)),0x8cecff,7);}
+function iceSkill(){if(mp<25||skillT>0)return;mp-=25;skillT=.8;document.querySelector('#mp').textContent=mp;say('❄ 冰晶爆裂！');burst(hero.position.clone().add(new THREE.Vector3(0,1,0)),0x6edbff,55);for(let e of enemies)if(e.userData.alive&&e.position.distanceTo(hero.position)<5){e.userData.hp-=2;if(e.userData.hp<=0){e.userData.alive=false;e.visible=false;kills++;document.querySelector('#kills').textContent=kills;}}}
+function dash(){if(dashT>0)return;dashT=.5;let dir=new THREE.Vector3(Math.sin(hero.rotation.y),0,Math.cos(hero.rotation.y));hero.position.addScaledVector(dir,3);burst(hero.position.clone().add(new THREE.Vector3(0,.5,0)),0x4bbcff,14);}
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='Space'){e.preventDefault();attack()}if(e.key.toLowerCase()==='q')iceSkill();if(e.key.toLowerCase()==='e')dash();});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+// 手機虛擬類比搖桿：拖曳方向與距離控制移動
+const pad=document.querySelector('#pad'),stick=document.querySelector('#stick');
+let joyPointer=null;
+function resetJoy(){keys.w=keys.a=keys.s=keys.d=false;stick.style.transform='translate(0px,0px)';joyPointer=null;}
+pad.addEventListener('pointerdown',e=>{e.preventDefault();joyPointer=e.pointerId;pad.setPointerCapture(e.pointerId);moveJoy(e);});
+pad.addEventListener('pointermove',e=>{if(e.pointerId===joyPointer)moveJoy(e);});
+function moveJoy(e){
+ const r=pad.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+ let dx=e.clientX-cx,dy=e.clientY-cy,limit=43,len=Math.hypot(dx,dy);
+ if(len>limit){dx=dx/len*limit;dy=dy/len*limit;}
+ stick.style.transform=`translate(${dx}px,${dy}px)`;
+ const threshold=10;keys.a=dx < -threshold;keys.d=dx > threshold;keys.w=dy < -threshold;keys.s=dy > threshold;
+}
+pad.addEventListener('pointerup',resetJoy);pad.addEventListener('pointercancel',resetJoy);
+document.querySelector('#attack').onclick=attack;document.querySelector('#ice').onclick=iceSkill;document.querySelector('#dash').onclick=dash;
+const clock=new THREE.Clock();const camTarget=new THREE.Vector3();
+ // 第三人稱自由視角：滑鼠或手指拖曳畫面旋轉，滾輪縮放
+ let cameraYaw=0,cameraPitch=0.55,cameraDistance=12.3;
+ let cameraPointer=null,lastCameraX=0,lastCameraY=0;
+ const canvas=renderer.domElement;
+ canvas.style.touchAction='none';
+ canvas.addEventListener('pointerdown',e=>{
+   if(e.pointerType==='mouse'&&e.button!==0)return;
+   cameraPointer=e.pointerId;lastCameraX=e.clientX;lastCameraY=e.clientY;
+   canvas.setPointerCapture(e.pointerId);
+ });
+ canvas.addEventListener('pointermove',e=>{
+   if(e.pointerId!==cameraPointer)return;
+   const dx=e.clientX-lastCameraX,dy=e.clientY-lastCameraY;
+   lastCameraX=e.clientX;lastCameraY=e.clientY;
+   cameraYaw-=dx*.006;
+   cameraPitch=THREE.MathUtils.clamp(cameraPitch+dy*.004,.16,1.18);
+ });
+ function endCameraDrag(e){if(e.pointerId===cameraPointer)cameraPointer=null;}
+ canvas.addEventListener('pointerup',endCameraDrag);
+ canvas.addEventListener('pointercancel',endCameraDrag);
+ canvas.addEventListener('wheel',e=>{cameraDistance=THREE.MathUtils.clamp(cameraDistance+e.deltaY*.012,7,22);e.preventDefault();},{passive:false});
+
+function loop(){requestAnimationFrame(loop);let dt=Math.min(clock.getDelta(),.04);attackT=Math.max(0,attackT-dt);skillT=Math.max(0,skillT-dt);dashT=Math.max(0,dashT-dt);
+let x=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),z=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);let moving=x!==0||z!==0;
+if(moving){
+ // 移動方向跟隨鏡頭：搖桿向前永遠朝鏡頭所看的方向
+ let wx=x*Math.cos(cameraYaw)+z*Math.sin(cameraYaw);
+ let wz=-x*Math.sin(cameraYaw)+z*Math.cos(cameraYaw);
+ let v=new THREE.Vector3(wx,0,wz).normalize();
+ hero.position.addScaledVector(v,dt*5.2);
+ hero.rotation.y=Math.atan2(v.x,v.z);
+ walk+=dt*10;
+ }else walk+=dt*1.5;
+hero.position.x=THREE.MathUtils.clamp(hero.position.x,-15,15);hero.position.z=THREE.MathUtils.clamp(hero.position.z,-15,15);
+hero.userData.leftLeg.rotation.x=moving?Math.sin(walk)*.65:0;hero.userData.rightLeg.rotation.x=moving?Math.sin(walk+Math.PI)*.65:0;hero.userData.leftArm.rotation.x=moving?Math.sin(walk+Math.PI)*.3:0;hero.userData.rightArm.rotation.x=moving?Math.sin(walk)*.3:0;
+hero.userData.rightArm.rotation.z=0;
+if(attackT>0){hero.userData.rightArm.rotation.x=-1.25;hero.userData.rightArm.rotation.z=-.65;}
+if(cape.userData.clothBones){
+ const wave=Math.sin(clock.elapsedTime*3.1)*.13;
+ cape.userData.clothBones[1].rotation.x=wave;
+ cape.userData.clothBones[2].rotation.x=wave*1.45;
+ cape.userData.clothBones[3].rotation.x=wave*1.8;
+}
+hero.position.y=moving?Math.abs(Math.sin(walk*2))*.035:Math.sin(clock.elapsedTime*1.7)*.025;
+aura.position.set(hero.position.x,.08,hero.position.z);aura.scale.setScalar(1+Math.sin(clock.elapsedTime*2.2)*.045);
+cape.rotation.x=Math.sin(clock.elapsedTime*2.4)*.045;head.rotation.y=Math.sin(clock.elapsedTime)*.035;
+for(let e of enemies){if(!e.userData.alive)continue;let d=hero.position.distanceTo(e.position);if(d<9){let v=hero.position.clone().sub(e.position);v.y=0;if(d>1.7)e.position.addScaledVector(v.normalize(),dt*.9);e.rotation.y=Math.atan2(v.x,v.z);}}
+for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.position.addScaledVector(p.userData.v,dt);p.userData.v.y-=dt*5;p.userData.life-=dt;p.scale.multiplyScalar(.97);if(p.userData.life<=0){scene.remove(p);particles.splice(i,1);}}
+const target=new THREE.Vector3(hero.position.x,hero.position.y+1.2,hero.position.z);
+ camTarget.set(target.x+Math.sin(cameraYaw)*Math.cos(cameraPitch)*cameraDistance,
+ target.y+Math.sin(cameraPitch)*cameraDistance,
+ target.z+Math.cos(cameraYaw)*Math.cos(cameraPitch)*cameraDistance);
+ camera.position.lerp(camTarget,1-Math.pow(.001,dt));camera.lookAt(target);
+renderer.render(scene,camera);}
+loop();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+</script>
+</body></html>
