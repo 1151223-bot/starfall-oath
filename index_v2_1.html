@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>星隕誓約｜冰霜劍士 V2.1</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07101d;color:#eaf7ff;font-family:system-ui,"Noto Sans TC",sans-serif}
+#game{position:fixed;inset:0}canvas{display:block}
+#top{position:fixed;left:14px;top:12px;z-index:3;background:#081727c9;border:1px solid #76caff66;border-radius:12px;padding:10px 13px;min-width:190px;box-shadow:0 0 22px #39b9ff22}
+#title{font-weight:900;letter-spacing:2px;color:#bcecff;font-size:17px}#stats{font-size:12px;color:#d4eaff;margin-top:5px;line-height:1.6}
+#hint{position:fixed;top:14px;right:14px;background:#081727b8;border:1px solid #76caff55;border-radius:10px;padding:9px 12px;font-size:12px;color:#c7e8ff}
+#msg{position:fixed;left:50%;top:18%;transform:translateX(-50%);font-weight:900;font-size:clamp(20px,4vw,34px);color:#d8f5ff;text-shadow:0 0 18px #3abfff;pointer-events:none;opacity:0;transition:opacity .2s}
+#controls{position:fixed;bottom:16px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:end;pointer-events:none}
+#pad{display:grid;grid-template-columns:48px 48px 48px;grid-template-rows:48px 48px 48px;gap:4px;pointer-events:auto}
+.btn{border:1px solid #8bdcff99;background:#0a2844cc;color:#eafaff;border-radius:13px;font-size:20px;font-weight:800;touch-action:none;box-shadow:0 0 12px #3bbdff22}
+#pad .up{grid-column:2;grid-row:1}#pad .left{grid-column:1;grid-row:2}#pad .down{grid-column:2;grid-row:2}#pad .right{grid-column:3;grid-row:2}
+#actions{display:flex;gap:9px;pointer-events:auto;align-items:end}.action{width:58px;height:58px;border-radius:50%;font-size:12px;background:linear-gradient(#174a70dd,#09213ddd);border:1px solid #8be2ff;color:#e8faff}
+.action.big{width:70px;height:70px;background:linear-gradient(#2478a7,#10314e);font-size:13px}
+@media(min-width:800px){#controls{opacity:.82}#pad{transform:scale(.9);transform-origin:bottom left}.action{width:64px;height:64px}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="top"><div id="title">✦ 星隕誓約 V2.1｜骨骼披風升級</div><div id="stats">冰霜劍士　Lv. 12<br>生命 <span id="hp">100</span> / 100　✧ 能量 <span id="mp">80</span><br>擊敗魔物：<span id="kills">0</span></div></div>
+<div id="hint">WASD / 方向鍵移動　空白鍵攻擊</div><div id="msg">冰霜斬！</div>
+<div id="controls"><div id="pad">
+<button class="btn up" data-key="w">▲</button><button class="btn left" data-key="a">◀</button><button class="btn down" data-key="s">▼</button><button class="btn right" data-key="d">▶</button>
+</div><div id="actions"><button class="btn action" id="ice">冰爆<br>Q</button><button class="btn action" id="dash">瞬步<br>E</button><button class="btn action big" id="attack">斬擊<br>空白</button></div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x081522);scene.fog=new THREE.Fog(0x081522,24,75);
+const camera=new THREE.PerspectiveCamera(54,innerWidth/innerHeight,.1,150);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;document.querySelector('#game').appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xa8dfff,0x17243b,2.0));
+const key=new THREE.DirectionalLight(0xe4f6ff,3.2);key.position.set(-7,13,7);key.castShadow=true;key.shadow.mapSize.set(2048,2048);key.shadow.camera.left=-22;key.shadow.camera.right=22;key.shadow.camera.top=22;key.shadow.camera.bottom=-22;scene.add(key);
+const rim=new THREE.PointLight(0x36bfff,38,24);rim.position.set(5,5,-5);scene.add(rim);
+const mat=(c,metal=0,rough=.45,em=0)=>new THREE.MeshStandardMaterial({color:c,metalness:metal,roughness:rough,emissive:c,emissiveIntensity:em});
+const ice=mat(0x9deaff,.65,.22,.35),silver=mat(0xcbd8e7,.82,.25,.12),dark=mat(0x172b42,.5,.32),blue=mat(0x236b9d,.7,.25,.18),gold=mat(0xd5b66e,.78,.23),skin=mat(0xf0c7b4,.05,.52),hair=mat(0xe4f1fa,.25,.3),black=mat(0x101b2b,.25,.35),glow= new THREE.MeshStandardMaterial({color:0x8cecff,emissive:0x35caff,emissiveIntensity:2.1,metalness:.35,roughness:.2});
+function mesh(g,m,parent,x=0,y=0,z=0){const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
+function box(parent,m,x,y,z,sx,sy,sz){return mesh(new THREE.BoxGeometry(sx,sy,sz),m,parent,x,y,z)}
+function sphere(parent,m,x,y,z,sx,sy,sz){let o=mesh(new THREE.SphereGeometry(1,20,16),m,parent,x,y,z);o.scale.set(sx,sy,sz);return o}
+function capsule(parent,m,x,y,z,r,len){return mesh(new THREE.CapsuleGeometry(r,len,6,12),m,parent,x,y,z)}
+// arena
+const floor=mesh(new THREE.CircleGeometry(42,96),mat(0x172a3a,.25,.82),scene,0,-.16,0);floor.rotation.x=-Math.PI/2;
+const grid=new THREE.GridHelper(80,64,0x39718d,0x1a3448);grid.position.y=-.14;scene.add(grid);
+for(let i=0;i<18;i++){let a=i/18*Math.PI*2,r=19+(i%3)*2;let p=new THREE.Group();p.position.set(Math.cos(a)*r,0,Math.sin(a)*r);scene.add(p);let h=2.2+(i%4)*.7;mesh(new THREE.CylinderGeometry(.18,.35,h,6),dark,p,0,h/2,0);let crystal=mesh(new THREE.OctahedronGeometry(.55,0),i%2?glow:ice,p,0,h+.25,0);crystal.rotation.z=.4;}
+const ring=mesh(new THREE.TorusGeometry(9,.035,8,100),glow,scene,0,.02,0);ring.rotation.x=Math.PI/2;
+const aura=mesh(new THREE.TorusGeometry(.72,.025,8,48),glow,scene,0,.08,0);aura.rotation.x=Math.PI/2;
+
+// Hero: all-visible geometry is real Three.js 3D; articulated bone pivots drive animation.
+const hero=new THREE.Group();scene.add(hero);hero.position.set(0,0,0);
+const rig=new THREE.Group();hero.add(rig);
+const pelvis=new THREE.Group();pelvis.position.y=1.05;rig.add(pelvis);
+box(pelvis,dark,0,0,0,.72,.35,.42);
+box(pelvis,blue,0,.16,0,.78,.12,.45);
+const torso=new THREE.Group();torso.position.y=.28;pelvis.add(torso);
+capsule(torso,dark,0,.58,0,.36,.52).scale.set(1.05,1.05,.72);
+box(torso,silver,0,.61,.015,.66,.57,.42);
+box(torso,blue,0,.66,.235,.48,.42,.055);
+box(torso,glow,0,.66,.27,.13,.17,.045);
+for(let s of [-1,1]){let pa=box(torso,silver,s*.39,.79,0,.24,.28,.32);pa.rotation.z=s*.18;box(torso,gold,s*.39,.79,.17,.09,.25,.035);}
+// neck and face
+capsule(torso,skin,0,1.02,0,.14,.18);
+const head=new THREE.Group();head.position.set(0,1.26,0);torso.add(head);
+sphere(head,skin,0,0,0,.29,.36,.26);
+sphere(head,skin,0,-.14,.19,.22,.12,.12);
+for(let s of [-1,1]){sphere(head,black,s*.115,.045,.224,.075,.035,.026);sphere(head,glow,s*.115,.045,.247,.027,.025,.012);sphere(head,mat(0xffffff),s*.105,.055,.257,.009,.009,.006);}
+box(head,skin,0,-.11,.247,.1,.035,.05);
+// hair cap and separate sculpted locks
+sphere(head,hair,0,.22,-.015,.34,.25,.31);
+for(let i=0;i<13;i++){let a=(i/13)*Math.PI*2;let lock=capsule(head,hair,Math.cos(a)*.22,.18,Math.sin(a)*.2,.065,.28);lock.rotation.z=Math.cos(a)*-.75;lock.rotation.x=Math.sin(a)*.55;}
+for(let i=0;i<5;i++){let lock=mesh(new THREE.ConeGeometry(.095,.42,8),hair,head,(i-2)*.105,.34,.17);lock.rotation.x=-.72;lock.rotation.z=(i-2)*-.18;}
+const fringe=mesh(new THREE.ConeGeometry(.11,.34,8),hair,head,-.05,.25,.25);fringe.rotation.x=-.9;fringe.rotation.z=-.25;
+// cape, layered panels
+const cape=new THREE.Group();cape.position.set(0,.88,-.2);torso.add(cape);
+for(let i=0;i<5;i++){let panel=box(cape,i%2?blue:dark,(i-2)*.13,-.48,-.1,.17,.95,.08);panel.rotation.z=(i-2)*-.055;}
+// 真正的 THREE.SkinnedMesh 披風：頂點權重綁定四節骨骼，動畫時會自然彎折。
+{
+ const rows=9, cols=9, verts=[], indices=[], weights=[], faces=[];
+ for(let r=0;r<rows;r++){
+   const v=r/(rows-1), y=-v*1.28;
+   for(let c=0;c<cols;c++){
+     const u=c/(cols-1), x=(u-.5)*1.12;
+     verts.push(x,y,-.045-Math.sin(v*Math.PI)*.10);
+     const seg=Math.min(3,Math.floor(v*4)), t=Math.min(1,v*4-seg);
+     indices.push(seg,Math.min(3,seg+1),0,0);
+     weights.push(1-t,t,0,0);
+   }
+ }
+ for(let r=0;r<rows-1;r++)for(let c=0;c<cols-1;c++){
+   const a=r*cols+c,b=a+1,d=(r+1)*cols+c,e=d+1;
+   faces.push(a,d,b,b,d,e);
+ }
+ const geo=new THREE.BufferGeometry();
+ geo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
+ geo.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(indices,4));
+ geo.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
+ geo.setIndex(faces);geo.computeVertexNormals();
+ const cloth=new THREE.SkinnedMesh(geo,new THREE.MeshStandardMaterial({color:0x24577e,metalness:.35,roughness:.34,side:THREE.DoubleSide,emissive:0x071a2b}));
+ cloth.castShadow=true;cloth.receiveShadow=true;cape.add(cloth);
+ const bones=[];
+ for(let i=0;i<4;i++){const b=new THREE.Bone();b.position.y=i===0?0:-.32;if(i===0)cape.add(b);else bones[i-1].add(b);bones.push(b);}
+ const skeleton=new THREE.Skeleton(bones);cloth.add(bones[0]);cloth.bind(skeleton);
+ cape.userData.clothBones=bones;
+}
+for(let s of [-1,1]){
+ const arm=new THREE.Group();arm.position.set(s*.48,.87,0);torso.add(arm);
+ sphere(arm,blue,0,0,0,.2,.2,.2);box(arm,silver,0,-.05,.02,.27,.24,.28);
+ capsule(arm,dark,0,-.32,0,.105,.38);box(arm,blue,0,-.31,.12,.17,.34,.06);
+ const fore=new THREE.Group();fore.position.y=-.53;arm.add(fore);capsule(fore,silver,0,-.19,0,.105,.34);box(fore,blue,0,-.18,.1,.18,.32,.06);sphere(fore,skin,0,-.42,.01,.11,.1,.11);
+ if(s===1)hero.userData.rightArm=arm;else hero.userData.leftArm=arm;
+ const leg=new THREE.Group();leg.position.set(s*.2,-.1,0);pelvis.add(leg);capsule(leg,dark,0,-.34,0,.15,.48);box(leg,silver,0,-.34,.12,.25,.43,.1);const boot=box(leg,blue,0,-.65,.09,.3,.2,.48);boot.rotation.x=-.08;
+ if(s===1)hero.userData.rightLeg=leg;else hero.userData.leftLeg=leg;
+}
+// sword with blade and crossguard, held in right hand
+const sword=new THREE.Group();sword.position.set(.62,.12,.12);hero.userData.rightArm.add(sword);sword.rotation.z=-.25;
+box(sword,dark,0,-.42,0,.11,.55,.11);box(sword,gold,0,-.13,0,.34,.07,.12);
+const blade=mesh(new THREE.BoxGeometry(.12,1.45,.045),silver,sword,0,.65,0);blade.rotation.z=-.04;
+const edge=box(sword,glow,.07,.65,.025,.025,1.35,.025);edge.rotation.z=-.04;
+const tip=mesh(new THREE.ConeGeometry(.085,.22,4),ice,sword,0,1.48,0);tip.rotation.z=Math.PI;
+// shoulder insignia
+for(let s of [-1,1]){let gem=mesh(new THREE.OctahedronGeometry(.11),glow,torso,s*.43,.89,.16);gem.rotation.z=.4;}
+// enemy
+function makeEnemy(x,z){let g=new THREE.Group();g.position.set(x,0,z);scene.add(g);let emat=mat(0x552c59,.35,.35,.3);sphere(g,emat,0,1,0,.5,.65,.42);sphere(g,mat(0xc7a4db),0,1.7,0,.36,.36,.32);for(let s of [-1,1]){mesh(new THREE.ConeGeometry(.12,.45,6),emat,g,s*.23,2,.0).rotation.z=s*.5;sphere(g,glow,s*.13,1.75,.28,.055,.045,.03);}g.userData.hp=3;g.userData.alive=true;return g}
+const enemies=[makeEnemy(5,-5),makeEnemy(-6,-8),makeEnemy(8,5),makeEnemy(-8,4)];
+const particles=[];
+function burst(pos,color=0x7deaff,count=20){for(let i=0;i<count;i++){let o=mesh(new THREE.IcosahedronGeometry(.045,0),mat(color,.25,.3,1.4),scene,pos.x,pos.y,pos.z);o.userData.v=new THREE.Vector3((Math.random()-.5)*5,Math.random()*4,(Math.random()-.5)*5);o.userData.life=.65;particles.push(o);}}
+let hp=100,mp=80,kills=0,attackT=0,skillT=0,dashT=0;const keys={};let walk=0;
+function say(t){let el=document.querySelector('#msg');el.textContent=t;el.style.opacity=1;clearTimeout(say.t);say.t=setTimeout(()=>el.style.opacity=0,850)}
+function attack(){if(attackT>0)return;attackT=.38;say('冰霜斬！');let hit=0;for(let e of enemies){if(e.userData.alive&&e.position.distanceTo(hero.position)<3.1){e.userData.hp--;burst(e.position.clone().add(new THREE.Vector3(0,1,0)));hit++;if(e.userData.hp<=0){e.userData.alive=false;e.visible=false;kills++;document.querySelector('#kills').textContent=kills;}}}if(!hit)burst(hero.position.clone().add(new THREE.Vector3(0,1.4,0)),0x8cecff,7);}
+function iceSkill(){if(mp<25||skillT>0)return;mp-=25;skillT=.8;document.querySelector('#mp').textContent=mp;say('❄ 冰晶爆裂！');burst(hero.position.clone().add(new THREE.Vector3(0,1,0)),0x6edbff,55);for(let e of enemies)if(e.userData.alive&&e.position.distanceTo(hero.position)<5){e.userData.hp-=2;if(e.userData.hp<=0){e.userData.alive=false;e.visible=false;kills++;document.querySelector('#kills').textContent=kills;}}}
+function dash(){if(dashT>0)return;dashT=.5;let dir=new THREE.Vector3(Math.sin(hero.rotation.y),0,Math.cos(hero.rotation.y));hero.position.addScaledVector(dir,3);burst(hero.position.clone().add(new THREE.Vector3(0,.5,0)),0x4bbcff,14);}
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='Space'){e.preventDefault();attack()}if(e.key.toLowerCase()==='q')iceSkill();if(e.key.toLowerCase()==='e')dash();});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointercancel','pointerleave'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false));});
+document.querySelector('#attack').onclick=attack;document.querySelector('#ice').onclick=iceSkill;document.querySelector('#dash').onclick=dash;
+const clock=new THREE.Clock();const camTarget=new THREE.Vector3();
+function loop(){requestAnimationFrame(loop);let dt=Math.min(clock.getDelta(),.04);attackT=Math.max(0,attackT-dt);skillT=Math.max(0,skillT-dt);dashT=Math.max(0,dashT-dt);
+let x=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),z=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);let moving=x!==0||z!==0;
+if(moving){let v=new THREE.Vector3(x,0,z).normalize();hero.position.addScaledVector(v,dt*5.2);hero.rotation.y=Math.atan2(v.x,v.z);walk+=dt*10;}else walk+=dt*1.5;
+hero.position.x=THREE.MathUtils.clamp(hero.position.x,-15,15);hero.position.z=THREE.MathUtils.clamp(hero.position.z,-15,15);
+hero.userData.leftLeg.rotation.x=moving?Math.sin(walk)*.65:0;hero.userData.rightLeg.rotation.x=moving?Math.sin(walk+Math.PI)*.65:0;hero.userData.leftArm.rotation.x=moving?Math.sin(walk+Math.PI)*.3:0;hero.userData.rightArm.rotation.x=moving?Math.sin(walk)*.3:0;
+hero.userData.rightArm.rotation.z=0;
+if(attackT>0){hero.userData.rightArm.rotation.x=-1.25;hero.userData.rightArm.rotation.z=-.65;}
+if(cape.userData.clothBones){
+ const wave=Math.sin(clock.elapsedTime*3.1)*.13;
+ cape.userData.clothBones[1].rotation.x=wave;
+ cape.userData.clothBones[2].rotation.x=wave*1.45;
+ cape.userData.clothBones[3].rotation.x=wave*1.8;
+}
+hero.position.y=moving?Math.abs(Math.sin(walk*2))*.035:Math.sin(clock.elapsedTime*1.7)*.025;
+aura.position.set(hero.position.x,.08,hero.position.z);aura.scale.setScalar(1+Math.sin(clock.elapsedTime*2.2)*.045);
+cape.rotation.x=Math.sin(clock.elapsedTime*2.4)*.045;head.rotation.y=Math.sin(clock.elapsedTime)*.035;
+for(let e of enemies){if(!e.userData.alive)continue;let d=hero.position.distanceTo(e.position);if(d<9){let v=hero.position.clone().sub(e.position);v.y=0;if(d>1.7)e.position.addScaledVector(v.normalize(),dt*.9);e.rotation.y=Math.atan2(v.x,v.z);}}
+for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.position.addScaledVector(p.userData.v,dt);p.userData.v.y-=dt*5;p.userData.life-=dt;p.scale.multiplyScalar(.97);if(p.userData.life<=0){scene.remove(p);particles.splice(i,1);}}
+camTarget.set(hero.position.x+8,hero.position.y+7,hero.position.z+10);camera.position.lerp(camTarget,1-Math.pow(.001,dt));camera.lookAt(hero.position.x,1.2,hero.position.z);
+renderer.render(scene,camera);}
+loop();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+</script>
+</body></html>
